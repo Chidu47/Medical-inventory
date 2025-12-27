@@ -1,0 +1,102 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  PHARMACIST
+  STAFF
+}
+
+// User model for authentication and authorization
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String   // Hashed password
+  name      String
+  role      Role     @default(STAFF)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  invoices Invoice[]
+
+  @@map("users")
+}
+
+// Medicine model - stores medicine information
+model Medicine {
+  id               String   @id @default(uuid())
+  name             String
+  brand            String
+  batchNo          String   @map("batch_no")
+  expiryDate       DateTime @map("expiry_date")
+  tabletsPerStrip  Int      @map("tablets_per_strip")
+  stripsPerBox     Int      @map("strips_per_box")
+  pricePerTablet   Decimal  @map("price_per_tablet") @db.Decimal(10, 2)
+  
+  // Stock tracking - tablets is the single source of truth
+  totalTablets     Int      @default(0) @map("total_tablets")
+  
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  invoiceItems InvoiceItem[]
+
+  @@map("medicines")
+  @@index([name])
+  @@index([expiryDate])
+}
+
+// Invoice model - represents a sale transaction
+model Invoice {
+  id            String   @id @default(uuid())
+  invoiceNumber String   @unique @map("invoice_number") // Format: MED-YYYY-XXXX
+  customerName  String?  @map("customer_name")
+  customerPhone String?  @map("customer_phone")
+  totalAmount   Decimal  @map("total_amount") @db.Decimal(10, 2)
+  
+  createdById   String   @map("created_by_id")
+  createdBy     User     @relation(fields: [createdById], references: [id])
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  items InvoiceItem[]
+
+  @@map("invoices")
+  @@index([invoiceNumber])
+  @@index([createdAt])
+}
+
+// InvoiceItem model - line items in an invoice
+model InvoiceItem {
+  id          String  @id @default(uuid())
+  
+  invoiceId   String  @map("invoice_id")
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  
+  medicineId  String  @map("medicine_id")
+  medicine    Medicine @relation(fields: [medicineId], references: [id])
+  
+  quantity    Int     // Quantity in tablets (base unit)
+  pricePerUnit Decimal @map("price_per_unit") @db.Decimal(10, 2) // Price per tablet at time of sale
+  totalPrice  Decimal @map("total_price") @db.Decimal(10, 2)
+  
+  createdAt   DateTime @default(now())
+
+  @@map("invoice_items")
+  @@index([invoiceId])
+  @@index([medicineId])
+}
